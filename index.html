@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DLAR_BOOT</title>
+<meta name="robots" content="noindex">
+</head>
+<body>
+<!--
+  Settings bridge for «مود اللغة العربية - ريل فراس» (Deadlock mod).
+  The game opens this page hidden inside its built-in browser. The mod sends
+  requests in the URL fragment (#...), which never leaves the computer, and
+  this page answers through document.title. Settings are kept in this page's
+  localStorage on the player's own machine; nothing is sent to any server.
+
+  Request: #<encodeURIComponent(JSON {q:id, f:"save"|"load"|"remove", k:key, v:value})>
+  Reply:   title "DLAR_RES:" + encodeURIComponent(JSON {q, ok, v?, err?})
+  Ready:   title "DLAR_READY:1"
+-->
+<script>
+(function () {
+  "use strict";
+  var PREFIX = "dlar.";            // only our own keys
+  var MAX_VALUE = 64 * 1024;       // settings are small; refuse anything huge
+  var seq = 0;
+
+  function reply(obj) {
+    // a sequence number makes every title unique so the game sees each change
+    obj.s = ++seq;
+    document.title = "DLAR_RES:" + encodeURIComponent(JSON.stringify(obj));
+  }
+
+  function handle(raw) {
+    var msg;
+    try { msg = JSON.parse(decodeURIComponent(raw)); } catch (e) { return; }
+    if (!msg || typeof msg.q !== "string") return;
+    var key = msg.k;
+    if (typeof key !== "string" || key.length > 128 || !/^[a-z0-9._-]+$/i.test(key)) {
+      return reply({ q: msg.q, ok: false, err: "bad-key" });
+    }
+    key = PREFIX + key;
+    try {
+      if (msg.f === "save") {
+        if (typeof msg.v !== "string" || msg.v.length > MAX_VALUE) return reply({ q: msg.q, ok: false, err: "bad-value" });
+        localStorage.setItem(key, msg.v);
+        return reply({ q: msg.q, ok: true });
+      }
+      if (msg.f === "load") {
+        var v = localStorage.getItem(key);
+        return reply({ q: msg.q, ok: true, v: v });   // v is null when nothing saved yet
+      }
+      if (msg.f === "remove") {
+        localStorage.removeItem(key);
+        return reply({ q: msg.q, ok: true });
+      }
+      reply({ q: msg.q, ok: false, err: "bad-op" });
+    } catch (e) {
+      reply({ q: msg.q, ok: false, err: "storage" });
+    }
+  }
+
+  // A fragment present at first load is ignored, so reopening an old URL can't replay a save.
+  window.addEventListener("hashchange", function () {
+    var h = location.hash.slice(1);
+    if (h) handle(h);
+  });
+
+  try { localStorage.setItem(PREFIX + "_probe", "1"); localStorage.removeItem(PREFIX + "_probe"); }
+  catch (e) { document.title = "DLAR_ERROR:no-storage"; return; }
+  document.title = "DLAR_READY:1";
+})();
+</script>
+</body>
+</html>
